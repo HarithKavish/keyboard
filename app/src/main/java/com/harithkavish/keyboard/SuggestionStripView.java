@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
@@ -46,6 +47,11 @@ final class SuggestionStripView extends View {
     /** Share of the width the words take when there are emoji beside them. */
     private static final float WORD_SHARE = 0.72f;
 
+    /** Between the words and the emoji, the same as between two keys. */
+    private static final float PANE_GAP_DP = 6f;
+    /** The furthest a long word is shrunk to fit its slot. */
+    private static final float MIN_SHRINK = 0.6f;
+
     static final float HEIGHT_DP = 38f;
     /**
      * Space below the suggestions. The band is taller than the panes by this
@@ -83,8 +89,8 @@ final class SuggestionStripView extends View {
     private boolean night;
     private float opacityScale = 1f;
     private Boolean backdropLight;
+    private int accent;
     private Shader bodyShader;
-    private Shader bodyShaderPressed;
     private Shader rimShader;
 
     SuggestionStripView(Context context) {
@@ -92,6 +98,7 @@ final class SuggestionStripView extends View {
         density = context.getResources().getDisplayMetrics().density;
         setBackgroundColor(0x00000000);
         text.setTextAlign(Paint.Align.CENTER);
+        text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         emojiPaint.setTextAlign(Paint.Align.CENTER);
         rim.setStyle(Paint.Style.STROKE);
         shadow.setStyle(Paint.Style.FILL);
@@ -154,18 +161,11 @@ final class SuggestionStripView extends View {
     // ------------------------------------------------------------ appearance
 
     void setAppearance(float scale, Boolean light) {
-        if (scale == opacityScale && equal(light, backdropLight)) {
-            return;
-        }
         opacityScale = scale;
         backdropLight = light;
         readTheme();
         buildShaders();
         invalidate();
-    }
-
-    private static boolean equal(Boolean a, Boolean b) {
-        return a == null ? b == null : a.equals(b);
     }
 
     @Override
@@ -181,7 +181,8 @@ final class SuggestionStripView extends View {
                 & Configuration.UI_MODE_NIGHT_MASK;
         night = backdropLight != null ? !backdropLight
                 : mode == Configuration.UI_MODE_NIGHT_YES;
-        text.setColor(night ? 0xFFFFFFFF : 0xFF14161C);
+        text.setColor(Glass.ink(night));
+        accent = Appearance.accent(getContext(), night);
         text.setShadowLayer(density, 0f, density * 0.5f,
                 night ? 0x66000000 : 0x40FFFFFF);
     }
@@ -199,14 +200,9 @@ final class SuggestionStripView extends View {
         if (getHeight() <= 0) {
             return;
         }
-        int top = Glass.top(night, opacityScale);
-        int bottom = Glass.bottom(night, opacityScale);
         float pane = slotHeight() - inset() * 2f;
-        bodyShader = Glass.vertical(pane, top, bottom);
-        bodyShaderPressed = Glass.vertical(pane, Glass.brighten(top),
-                Glass.brighten(bottom));
-        rimShader = Glass.vertical(pane, Glass.rimTop(night, opacityScale),
-                Glass.rimBottom(night, opacityScale));
+        bodyShader = Glass.body(pane, night, opacityScale);
+        rimShader = Glass.rim(pane, night, opacityScale);
         rim.setStrokeWidth(Glass.rimWidth(density));
     }
 
@@ -232,7 +228,8 @@ final class SuggestionStripView extends View {
         // Leaving a third of it empty just to keep the words where they would be
         // if there were emoji reads as a bug.
         boolean hasEmoji = !emoji.isEmpty();
-        float wordsWidth = hasEmoji ? stripWidth * WORD_SHARE : stripWidth;
+        float between = PANE_GAP_DP * density;
+        float wordsWidth = hasEmoji ? stripWidth * WORD_SHARE - between : stripWidth;
         float wordWidth = wordsWidth / WORD_SLOTS;
         float top = 0f;
         float bottom = slotHeight();
@@ -246,8 +243,8 @@ final class SuggestionStripView extends View {
             }
             return;
         }
-        float emojiLeft = stripLeft + wordsWidth;
-        float emojiWidth = (stripWidth - wordsWidth) / EMOJI_SLOTS;
+        float emojiLeft = stripLeft + wordsWidth + between;
+        float emojiWidth = (stripWidth - wordsWidth - between) / EMOJI_SLOTS;
         for (int i = 0; i < EMOJI_SLOTS; i++) {
             emojiSlots[i].set(emojiLeft + emojiWidth * i, top,
                     emojiLeft + emojiWidth * (i + 1), bottom);
@@ -263,36 +260,72 @@ final class SuggestionStripView extends View {
         }
         // Sized against the panes rather than the band, so the gap below does
         // not quietly shrink the words.
-        text.setTextSize(slotHeight() * 0.44f);
         emojiPaint.setTextSize(slotHeight() * 0.58f);
-        float radius = getHeight() * 0.32f;
 
+        // One pane for the words and one for the emoji, not five boxes: the row is
+        // a choice being offered, and the keys below are the things to press.
+        if (!words.isEmpty()) {
+            slot.set(wordSlots[0]);
+            slot.right = wordSlots[WORD_SLOTS - 1].right;
+            drawPane(canvas, slot);
+        }
+        if (!emoji.isEmpty()) {
+            slot.set(emojiSlots[0]);
+            slot.right = emojiSlots[Math.min(EMOJI_SLOTS, emoji.size()) - 1].right;
+            drawPane(canvas, slot);
+        }
+
+        float size = slotHeight() * 0.44f;
         for (int i = 0; i < WORD_SLOTS; i++) {
             int rank = rankOfSlot(i);
             if (rank >= words.size()) {
                 continue;
             }
             slot.set(wordSlots[i]);
-            drawSlotPane(canvas, slot, pressedSlot == i, radius);
+            // The best guess is the one the space bar would take, so it is the
+            // one that is lit before anyone touches it.
+            drawLight(canvas, slot, pressedSlot == i ? 1f : rank == 0 ? 0.55f : 0f);
+            String word = shape(words.get(rank));
+            text.setTextSize(size);
+            float room = slot.width() - inset() * 4f;
+            float wanted = text.measureText(word);
+            if (wanted > room) {
+                // Smaller rather than cut short: half a word is not a choice.
+                text.setTextSize(size * Math.max(MIN_SHRINK, room / wanted));
+            }
+            text.setAlpha(rank == 0 ? 0xFF : 0xD9);
             float baseline = slot.centerY() - (text.descent() + text.ascent()) / 2f;
-            canvas.drawText(shape(words.get(rank)), slot.centerX(), baseline, text);
+            canvas.drawText(word, slot.centerX(), baseline, text);
         }
 
         for (int i = 0; i < EMOJI_SLOTS && i < emoji.size(); i++) {
             slot.set(emojiSlots[i]);
-            drawSlotPane(canvas, slot, pressedSlot == WORD_SLOTS + i, radius);
+            drawLight(canvas, slot, pressedSlot == WORD_SLOTS + i ? 1f : 0f);
             float baseline = slot.centerY()
                     - (emojiPaint.descent() + emojiPaint.ascent()) / 2f;
             canvas.drawText(emoji.get(i), slot.centerX(), baseline, emojiPaint);
         }
     }
 
-    private void drawSlotPane(Canvas canvas, RectF bounds, boolean down, float radius) {
+    private void drawPane(Canvas canvas, RectF bounds) {
         float in = inset();
-        Glass.drawPane(canvas, fill, rim, shadow, density,
-                bounds.left + in, bounds.top + in,
-                bounds.width() - in * 2f, bounds.height() - in * 2f, radius,
-                down ? bodyShaderPressed : bodyShader, rimShader);
+        float height = bounds.height() - in * 2f;
+        Glass.drawPane(canvas, fill, rim, shadow, density, bounds.left, bounds.top + in,
+                bounds.width(), height, height / 2f, bodyShader, rimShader);
+    }
+
+    /** A pill of light inside the pane, a little clear of its edge. */
+    private void drawLight(Canvas canvas, RectF bounds, float amount) {
+        if (amount <= 0f) {
+            return;
+        }
+        float in = inset() * 2f;
+        float height = bounds.height() - in * 2f;
+        fill.setShader(null);
+        fill.setColor(Glass.withAlpha(accent, Math.round(0x66 * amount)));
+        canvas.drawRoundRect(bounds.left + inset(), bounds.top + in,
+                bounds.right - inset(), bounds.bottom - in, height / 2f, height / 2f, fill);
+        fill.setColor(0xFF000000);
     }
 
     /** Centre slot holds the best guess, left the second, right the third. */

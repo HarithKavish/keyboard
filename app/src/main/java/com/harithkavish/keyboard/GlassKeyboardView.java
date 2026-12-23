@@ -4,13 +4,14 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
@@ -29,16 +30,18 @@ import java.util.Locale;
  * that is a handful of rounded rectangles either way.
  *
  * <p>The glass look is a few cheap draws rather than a real blur: a stacked
- * shadow for lift, a shallow vertical gradient for the pane, and a rim light
- * that is brightest along the top edge. The panes are solid enough to pass the
- * colour behind them without passing its detail, which is the closest thing to
- * frosting available without a blur -- and which side they tint towards depends
- * on the backdrop, because a pane pale enough to hide text is also pale enough
- * to lose pale glyphs. There is deliberately no gloss band
- * across the upper half -- a bright highlight over the top half of a rounded
+ * shadow for lift, a shallow vertical gradient for the pane, and a rim that
+ * catches light along the top edge and again along the bottom. The panes are
+ * solid enough to pass the colour behind them without passing its detail, which
+ * is the closest thing to frosting available without a blur -- and which side
+ * they tint towards depends on the backdrop, because a pane pale enough to hide
+ * text is also pale enough to lose pale glyphs. There is deliberately no gloss
+ * band across the upper half -- a bright highlight over the top half of a rounded
  * rect is the signature of moulded plastic, and it is what made an earlier
- * version of this read as a toy. What sells glass instead is restraint: low
- * contrast, a hairline rim, and whatever is behind showing through.
+ * version of this read as a toy.
+ *
+ * <p>Colour is spent in one place at a time: the enter key, shift while it is on,
+ * and the light under a finger. {@link Glass} holds all of it.
  *
  * <p>Android cannot blur what is behind another window before API 31, and where
  * it can, the blur covers the whole window rectangle rather than each key.
@@ -166,12 +169,39 @@ final class GlassKeyboardView extends View {
 
     // Rebuilt only when the key height or the theme changes, so onDraw allocates
     // nothing at all.
-    private Shader bodyShader;
-    private Shader bodyShaderPressed;
-    private Shader bodyShaderCommand;
-    private Shader rimShader;
-    // The strip is shorter than a key row, and a gradient built for one height
-    // drawn at another clamps and loses its shape.
+    private Pane letterPane;
+    // The number row is shorter than a letter row, and a gradient built for one
+    // height drawn at another clamps and loses its shape.
+    private Pane numberPane;
+
+    /** The shaders for one height of key. */
+    private static final class Pane {
+        final Shader body;
+        final Shader back;
+        final Shader accent;
+        final Shader lit;
+        final Shader rim;
+
+        Pane(float height, boolean night, float scale, int accentColor) {
+            body = Glass.body(height, night, scale);
+            back = Glass.back(height, night, scale);
+            accent = Glass.accent(height, accentColor);
+            lit = Glass.lit(height, accentColor);
+            rim = Glass.rim(height, night, scale);
+        }
+    }
+
+    /** How long the light under a key takes to go out after the finger lifts. */
+    private static final long GLOW_MS = 260;
+    /** How long a new page's labels take to arrive. */
+    private static final long PAGE_MS = 170;
+    /** How much a key swells under the finger. */
+    private static final float PRESS_GROWTH = 0.09f;
+
+    private int accent;
+    private boolean motion = true;
+    /** When the page last changed, or 0 when there is nothing to animate. */
+    private long pageSince;
 
     private final Runnable repeat = new Runnable() {
         @Override
@@ -193,6 +223,7 @@ final class GlassKeyboardView extends View {
         icon.setStrokeCap(Paint.Cap.ROUND);
         icon.setStrokeJoin(Paint.Join.ROUND);
         text.setTextAlign(Paint.Align.CENTER);
+        text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         readTheme();
     }
 
@@ -265,14 +296,16 @@ final class GlassKeyboardView extends View {
         // way the glyph carries a shadow in the opposite tone, because what sits
         // behind a transparent keyboard is whatever the app draws and it is not
         // guaranteed to agree with the system theme.
-        text.setColor(night ? 0xFFFFFFFF : 0xFF14161C);
+        text.setColor(Glass.ink(night));
         // Tight and faint: enough to hold a glyph against an unknown backdrop,
         // not enough to emboss it. A soft wide shadow under letters is the other
         // half of the toy look.
         text.setShadowLayer(density, 0f, density * 0.5f,
                 night ? 0x4D000000 : 0x33FFFFFF);
         icon.setColor(text.getColor());
-        bodyShader = null;
+        accent = Appearance.accent(getContext(), night);
+        motion = Appearance.motionAllowed(getContext());
+        letterPane = null;
     }
 
     @Override
@@ -303,7 +336,7 @@ final class GlassKeyboardView extends View {
         // while the row pitch stays where the thumb already expects it, and
         // keyAt() snaps to the nearest key, so the extra space is not dead.
         gap = 6f * density;
-        keyRadius = 10f * density;
+        keyRadius = 12f * density;
 
         float units = 0f;
         for (float weight : rowWeights) {
@@ -354,84 +387,132 @@ final class GlassKeyboardView extends View {
         if (letterRowHeight <= 0f) {
             return;
         }
-        int top = Glass.top(night, opacityScale);
-        int bottom = Glass.bottom(night, opacityScale);
-        int rimA = Glass.rimTop(night, opacityScale);
-        int rimB = Glass.rimBottom(night, opacityScale);
-
-        float keyHeight = letterRowHeight - gap;
-        bodyShader = Glass.vertical(keyHeight, top, bottom);
-        bodyShaderPressed = Glass.vertical(keyHeight, Glass.brighten(top),
-                Glass.brighten(bottom));
-        // Command keys sit back a step so the letters read as the primary rows.
-        bodyShaderCommand = Glass.vertical(keyHeight, Glass.dim(top), Glass.dim(bottom));
-        rimShader = Glass.vertical(keyHeight, rimA, rimB);
-
+        letterPane = new Pane(letterRowHeight - gap, night, opacityScale, accent);
+        numberPane = page == Keys.LETTERS
+                ? new Pane(letterRowHeight * rowWeights[0] - gap, night, opacityScale, accent)
+                : letterPane;
         rim.setStrokeWidth(Glass.rimWidth(density));
     }
 
-    /**
-     * Shadow, body and rim, at a rectangle. Used for the keys and for the
-     * suggestions both, because "the same glass" has to mean the same code --
-     * two copies would drift the moment either was tuned.
-     */
-    private void drawPane(Canvas canvas, float x, float y, float w, float h,
-                          float radius, Shader body, Shader paneRim) {
-        Glass.drawPane(canvas, fill, rim, shadow, density, x, y, w, h,
-                radius, body, paneRim);
-    }
-
-
-
-
     @Override
     protected void onDraw(Canvas canvas) {
-        if (bodyShader == null) {
+        if (letterPane == null) {
             buildShaders();
-            if (bodyShader == null) {
+            if (letterPane == null) {
                 return;
             }
         }
 
-        for (int r = 0; r < rows.length; r++) {
-            float rowHeight = letterRowHeight * rowWeights[r] - gap;
-            float letterSize = Math.min(rowHeight * 0.40f, MAX_GLYPH_DP * density);
-            float labelSize = Math.min(rowHeight * 0.29f, MAX_GLYPH_DP * density);
-            for (Keys.Key key : rows[r]) {
-                boolean down = key == pressed;
-                Shader body;
-                if (down) {
-                    body = bodyShaderPressed;
-                } else if (key.isCommand() || key.code == ' ') {
-                    body = bodyShaderCommand;
-                } else {
-                    body = bodyShader;
-                }
-                drawPane(canvas, key.x, key.y, key.w, key.h, keyRadius, body, rimShader);
-
-                int save = canvas.save();
-                canvas.translate(key.x, key.y);
-                if (hasIcon(key)) {
-                    drawIcon(canvas, key);
-                } else {
-                    String label = labelFor(key);
-                    if (!label.isEmpty()) {
-                        text.setTextSize(key.label.length() > 1 ? labelSize : letterSize);
-                        float baseline = key.h / 2f - (text.descent() + text.ascent()) / 2f;
-                        canvas.drawText(label, key.w / 2f, baseline, text);
+        long now = SystemClock.uptimeMillis();
+        float arrival = arrival(now);
+        boolean moving = arrival < 1f;
+        // Lit keys go last, so their bloom lies over the neighbours evenly
+        // instead of under whichever ones happen to be drawn after them.
+        for (int pass = 0; pass < 2; pass++) {
+            for (int r = 0; r < rows.length; r++) {
+                for (Keys.Key key : rows[r]) {
+                    float light = lightOf(key, now);
+                    if (light > 0f == (pass == 1)) {
+                        drawKey(canvas, key, r == 0 ? numberPane : letterPane,
+                                light, arrival);
+                        moving |= light > 0f && key != pressed;
                     }
                 }
-                if (spaceSwiped && key.code == ' ' && swipeWord != null) {
-                    // Without this the gesture is invisible: the bar is blank, so
-                    // there is nothing to say which word is about to be committed.
-                    text.setTextSize(labelSize);
-                    float baseline = key.h / 2f - (text.descent() + text.ascent()) / 2f;
-                    canvas.drawText(swipeWord, key.w / 2f, baseline, text);
-                }
-
-                canvas.restoreToCount(save);
             }
         }
+        if (moving) {
+            postInvalidateOnAnimation();
+        }
+    }
+
+    private void drawKey(Canvas canvas, Keys.Key key, Pane pane, float light,
+                         float arrival) {
+        boolean back = key.isCommand() || key.code == ' ';
+        boolean solid = key.code == Keys.ENTER || (key.code == Keys.SHIFT && capsLock);
+        Shader body;
+        if (solid) {
+            body = pane.accent;
+        } else if (key.code == Keys.SHIFT && shift) {
+            body = pane.lit;
+        } else {
+            body = back ? pane.back : pane.body;
+        }
+        // Letters are rounded tiles; everything that acts is a pill. The shape
+        // tells the two apart before the shade does.
+        float radius = back ? key.h / 2f : Math.min(keyRadius, key.h / 2f);
+
+        int save = canvas.save();
+        canvas.translate(key.x, key.y);
+        if (light > 0f) {
+            float grow = 1f + PRESS_GROWTH * light * Math.min(1f, key.h / key.w);
+            canvas.scale(grow, grow, key.w / 2f, key.h / 2f);
+        }
+        Glass.drawPane(canvas, fill, rim, shadow, density, 0f, 0f, key.w, key.h,
+                radius, body, pane.rim);
+        Glass.drawLight(canvas, fill, density, 0f, 0f, key.w, key.h, radius,
+                solid ? 0xFFFFFFFF : accent, light);
+
+        int ink = solid ? Glass.inkOn(accent) : Glass.ink(night);
+        int alpha = Math.round(255 * arrival);
+        text.setColor(Glass.withAlpha(ink, alpha));
+        icon.setColor(text.getColor());
+        if (hasIcon(key)) {
+            drawIcon(canvas, key);
+        } else {
+            float labelSize = Math.min(key.h * 0.29f, MAX_GLYPH_DP * density);
+            String label = labelFor(key);
+            if (!label.isEmpty()) {
+                drawLabel(canvas, key, label, key.label.length() > 1 ? labelSize
+                        : Math.min(key.h * 0.40f, MAX_GLYPH_DP * density));
+            }
+            if (spaceSwiped && key.code == ' ' && swipeWord != null) {
+                // Without this the gesture is invisible: the bar is blank, so
+                // there is nothing to say which word is about to be committed.
+                drawLabel(canvas, key, swipeWord, labelSize);
+            }
+        }
+        canvas.restoreToCount(save);
+    }
+
+    private void drawLabel(Canvas canvas, Keys.Key key, String label, float size) {
+        text.setTextSize(size);
+        float baseline = key.h / 2f - (text.descent() + text.ascent()) / 2f;
+        canvas.drawText(label, key.w / 2f, baseline, text);
+    }
+
+    /**
+     * How brightly a key is lit: fully the instant it is touched, because a key
+     * that eases in feels late, then fading once the finger has gone.
+     */
+    private float lightOf(Keys.Key key, long now) {
+        if (key == pressed) {
+            return 1f;
+        }
+        float left = (key.litUntil - now) / (float) GLOW_MS;
+        return left <= 0f ? 0f : Math.min(1f, left * left);
+    }
+
+    /** How far a new page's labels have faded in. */
+    private float arrival(long now) {
+        if (pageSince == 0L) {
+            return 1f;
+        }
+        float done = (now - pageSince) / (float) PAGE_MS;
+        if (done >= 1f) {
+            pageSince = 0L;
+            return 1f;
+        }
+        float left = 1f - Math.max(0f, done);
+        return 1f - left * left;
+    }
+
+    /** Moves the finger to another key, or to none, leaving the old one glowing. */
+    private void setPressed(Keys.Key key) {
+        if (pressed != null && pressed != key && motion) {
+            pressed.litUntil = SystemClock.uptimeMillis() + GLOW_MS;
+        }
+        pressed = key;
+        invalidate();
     }
 
     /**
@@ -443,18 +524,13 @@ final class GlassKeyboardView extends View {
      * off. The system's own dark mode is the fallback.
      */
     void setAppearance(float scale, Boolean light) {
-        if (scale == opacityScale && equal(light, backdropLight)) {
-            return;
-        }
+        // No early return when these two are unchanged: the accent comes from the
+        // system palette and can change on its own.
         opacityScale = scale;
         backdropLight = light;
         readTheme();
         buildShaders();
         invalidate();
-    }
-
-    private static boolean equal(Boolean a, Boolean b) {
-        return a == null ? b == null : a.equals(b);
     }
 
     /** What the shift key alone is asking for. */
@@ -618,8 +694,7 @@ final class GlassKeyboardView extends View {
                 if (spaceSwiped) {
                     spaceSwiped = false;
                     cancelRepeat();
-                    pressed = null;
-                    invalidate();
+                    setPressed(null);
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                     if (listener != null) {
                         listener.onSpaceSwipe();
@@ -628,8 +703,7 @@ final class GlassKeyboardView extends View {
                 }
                 Keys.Key key = pressed;
                 cancelRepeat();
-                pressed = null;
-                invalidate();
+                setPressed(null);
                 if (key != null) {
                     pendingKey = key;
                     // Through performClick so accessibility services and anything
@@ -640,9 +714,8 @@ final class GlassKeyboardView extends View {
 
             case MotionEvent.ACTION_CANCEL:
                 cancelRepeat();
-                pressed = null;
+                setPressed(null);
                 spaceSwiped = false;
-                invalidate();
                 return true;
 
             default:
@@ -663,8 +736,7 @@ final class GlassKeyboardView extends View {
 
     private void press(Keys.Key key) {
         cancelRepeat();
-        pressed = key;
-        invalidate();
+        setPressed(key);
         if (key == null) {
             return;
         }
@@ -746,6 +818,7 @@ final class GlassKeyboardView extends View {
 
     private void setPage(int newPage) {
         page = newPage;
+        pageSince = motion ? SystemClock.uptimeMillis() : 0L;
         rows = Keys.page(newPage);
         rowWeights = Keys.rowHeights(newPage);
         shift = false;

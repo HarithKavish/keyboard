@@ -32,44 +32,81 @@ final class Glass {
      * sitting on near-white and unreadable, so which way it tints matters more
      * than how solid it is. The tint still carries the colour behind it: a red
      * wallpaper gives a dark red key.
+     *
+     * <p>The dark is a cool slate and not black. Black glass over a black app is
+     * nothing at all, and it left the keys as bare outlines there.
      */
     static int top(boolean night, float opacityScale) {
-        return Appearance.scaleAlpha(night ? 0x73000000 : 0xD9FFFFFF, opacityScale);
+        return Appearance.scaleAlpha(night ? 0xA8222938 : 0xE6FFFFFF, opacityScale);
     }
 
     /**
      * The bottom of a pane's gradient. A shallow range on purpose: a steep
      * top-to-bottom gradient is read as a moulded surface catching a light, a
      * flatter one as frosted.
-     *
-     * <p>Alpha rises downwards on the dark panes and falls on the pale ones,
-     * which is the same "lit from above" reading either way round.
      */
     static int bottom(boolean night, float opacityScale) {
-        return Appearance.scaleAlpha(night ? 0x8C000000 : 0xC4FFFFFF, opacityScale);
+        return Appearance.scaleAlpha(night ? 0xB31B202C : 0xCCF3F6FC, opacityScale);
     }
 
     /**
-     * The rim: bright along the top edge, faint but still present by the bottom.
-     * Letting it vanish entirely loses the pane's shape against a busy wallpaper.
+     * A pane that sits back a step, so the letters read as primary. A darker
+     * tint rather than a thinner one: thinning it let a pale app wash the label
+     * out.
      */
-    static int rimTop(boolean night, float opacityScale) {
-        return Appearance.scaleAlpha(night ? 0x99FFFFFF : 0xB3FFFFFF, opacityScale);
+    static int backTop(boolean night, float opacityScale) {
+        return Appearance.scaleAlpha(night ? 0x99141821 : 0xD9DDE4F0, opacityScale);
     }
 
-    static int rimBottom(boolean night, float opacityScale) {
-        return Appearance.scaleAlpha(night ? 0x26FFFFFF : 0x2BFFFFFF, opacityScale);
+    static int backBottom(boolean night, float opacityScale) {
+        return Appearance.scaleAlpha(night ? 0xA60D1017 : 0xC7D0D8E6, opacityScale);
     }
 
-    /** A pressed pane. More of whichever way it already tints, so it reads as down. */
-    static int brighten(int argb) {
-        int alpha = Math.min(255, (int) ((argb >>> 24) * 1.9f));
-        return (alpha << 24) | (argb & 0x00FFFFFF);
+    static Shader body(float height, boolean night, float opacityScale) {
+        return vertical(height, top(night, opacityScale), bottom(night, opacityScale));
     }
 
-    /** A pane that sits back a step, so the primary ones read as primary. */
-    static int dim(int argb) {
-        int alpha = (int) ((argb >>> 24) * 0.6f);
+    static Shader back(float height, boolean night, float opacityScale) {
+        return vertical(height, backTop(night, opacityScale),
+                backBottom(night, opacityScale));
+    }
+
+    /** Glass coloured all the way through, for the one key that acts. */
+    static Shader accent(float height, int accent) {
+        return vertical(height, withAlpha(accent, 0xF2), withAlpha(accent, 0xD9));
+    }
+
+    /** Glass with the accent shining through it: pressed, or switched on. */
+    static Shader lit(float height, int accent) {
+        return vertical(height, withAlpha(accent, 0x8C), withAlpha(accent, 0x66));
+    }
+
+    /**
+     * The rim. Light enters a real edge at the top and leaves it at the bottom,
+     * so it is bright, nearly gone, then bright again. An even outline is what a
+     * drawn box has, and it is what made every key look boxed in.
+     */
+    static Shader rim(float height, boolean night, float opacityScale) {
+        int[] colors = night
+                ? new int[]{0x80FFFFFF, 0x1CFFFFFF, 0x14FFFFFF, 0x42FFFFFF}
+                : new int[]{0xFFFFFFFF, 0x66FFFFFF, 0x1F5A6B8C, 0x335A6B8C};
+        for (int i = 0; i < colors.length; i++) {
+            colors[i] = Appearance.scaleAlpha(colors[i], opacityScale);
+        }
+        return new LinearGradient(0f, 0f, 0f, height, colors,
+                new float[]{0f, 0.4f, 0.75f, 1f}, Shader.TileMode.CLAMP);
+    }
+
+    static int ink(boolean night) {
+        return night ? 0xFFFFFFFF : 0xFF14161C;
+    }
+
+    /** What to write on solid accent glass, whichever tone the accent is. */
+    static int inkOn(int accent) {
+        return Appearance.isLight(accent) ? 0xFF10141C : 0xFFFFFFFF;
+    }
+
+    static int withAlpha(int argb, int alpha) {
         return (alpha << 24) | (argb & 0x00FFFFFF);
     }
 
@@ -108,5 +145,29 @@ final class Glass {
         float half = rim.getStrokeWidth() / 2f;
         canvas.drawRoundRect(half, half, w - half, h - half, radius, radius, rim);
         canvas.restoreToCount(save);
+    }
+
+    /**
+     * Light coming up through a pane: a wash inside it and a soft bloom around
+     * it. {@code amount} runs from 1, a finger on the glass, down to 0.
+     *
+     * <p>The bloom is stacked for the same reason the shadow is.
+     */
+    static void drawLight(Canvas canvas, Paint fill, float density, float x, float y,
+                          float w, float h, float radius, int color, float amount) {
+        if (amount <= 0f) {
+            return;
+        }
+        fill.setShader(null);
+        for (int i = 3; i >= 1; i--) {
+            float out = i * 1.6f * density;
+            fill.setColor(withAlpha(color, Math.round(0x1C * amount)));
+            canvas.drawRoundRect(x - out, y - out, x + w + out, y + h + out,
+                    radius + out, radius + out, fill);
+        }
+        fill.setColor(withAlpha(color, Math.round(0x66 * amount)));
+        canvas.drawRoundRect(x, y, x + w, y + h, radius, radius, fill);
+        // Back to opaque, or the next shader drawn with this paint is dimmed.
+        fill.setColor(0xFF000000);
     }
 }
