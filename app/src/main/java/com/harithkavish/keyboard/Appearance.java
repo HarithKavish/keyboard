@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Handler;
+import android.provider.Settings;
 
 /**
  * How solid the keys should be, and whether what is behind them is light or
@@ -83,6 +84,31 @@ final class Appearance {
 
     private static int clamp(int value) {
         return Math.max(0, Math.min(100, value));
+    }
+
+    // ------------------------------------------------------------------ accent
+
+    /** The icon's own blue, for phones that do not derive colours. */
+    private static final int ACCENT_DARK = 0xFFA8C7FA;
+    private static final int ACCENT_LIGHT = 0xFF2F5FB8;
+
+    /**
+     * The one colour on the keyboard. From Android 12 the phone derives a palette
+     * from the wallpaper, so with adaptation on the keys pick up the same colour
+     * as the rest of the system.
+     */
+    static int accent(Context context, boolean night) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isAdaptive(context)) {
+            return context.getColor(night ? android.R.color.system_accent1_200
+                    : android.R.color.system_accent1_600);
+        }
+        return night ? ACCENT_DARK : ACCENT_LIGHT;
+    }
+
+    /** False when the person has turned animations off for the whole phone. */
+    static boolean motionAllowed(Context context) {
+        return Settings.Global.getFloat(context.getContentResolver(),
+                Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f;
     }
 
     // ------------------------------------------------------------------- maths

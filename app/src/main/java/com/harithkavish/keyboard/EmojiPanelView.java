@@ -97,6 +97,8 @@ final class EmojiPanelView extends View {
      * up as a small emoji on the screen.
      */
     private static final float EMOJI_SHARE = 0.72f;
+    /** A cell's corner, as a share of its side. */
+    private static final float CELL_CORNER = 0.36f;
 
     /**
      * The home keyboard's geometry, repeated here so the two agree.
@@ -107,7 +109,7 @@ final class EmojiPanelView extends View {
      * these have to move with them or the search keys land somewhere else.
      */
     private static final float KEY_GAP_DP = 6f;
-    private static final float KEY_RADIUS_DP = 10f;
+    private static final float KEY_RADIUS_DP = 12f;
     /** A letter's width on a full ten-key row. */
     private static final float ROW_UNITS = 10f;
 
@@ -133,6 +135,7 @@ final class EmojiPanelView extends View {
     private float opacityScale = 1f;
     /** TRUE or FALSE once the wallpaper has been read; null means follow the system. */
     private Boolean backdropLight;
+    private int accent;
     private Shader cellShader;
     private Shader cellRimShader;
     private Shader headerShader;
@@ -221,9 +224,6 @@ final class EmojiPanelView extends View {
      * as light. Same arguments and same meaning as on the keyboard itself.
      */
     void setAppearance(float scale, Boolean light) {
-        if (scale == opacityScale && equal(light, backdropLight)) {
-            return;
-        }
         opacityScale = scale;
         backdropLight = light;
         readTheme();
@@ -231,16 +231,13 @@ final class EmojiPanelView extends View {
         invalidate();
     }
 
-    private static boolean equal(Boolean a, Boolean b) {
-        return a == null ? b == null : a.equals(b);
-    }
-
     private void readTheme() {
         int mode = getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK;
         night = backdropLight != null ? !backdropLight
                 : mode == Configuration.UI_MODE_NIGHT_YES;
-        int ink = night ? 0xFFFFFFFF : 0xFF14161C;
+        int ink = Glass.ink(night);
+        accent = Appearance.accent(getContext(), night);
         headerPaint.setColor(ink);
         headerPaint.setShadowLayer(density, 0f, density * 0.5f,
                 night ? 0x66000000 : 0x40FFFFFF);
@@ -330,28 +327,22 @@ final class EmojiPanelView extends View {
         if (cell <= 0f) {
             return;
         }
-        int top = Glass.top(night, opacityScale);
-        int bottom = Glass.bottom(night, opacityScale);
-        int rimA = Glass.rimTop(night, opacityScale);
-        int rimB = Glass.rimBottom(night, opacityScale);
-
         float pane = cell - cellInset() * 2f;
-        cellShader = Glass.vertical(pane, top, bottom);
-        cellRimShader = Glass.vertical(pane, rimA, rimB);
+        cellShader = Glass.body(pane, night, opacityScale);
+        cellRimShader = Glass.rim(pane, night, opacityScale);
 
         // The heading is a button-weight pane, not a cell-weight one: it is a
         // label rather than something to press, so it sits back with the bar.
         float headerPane = headerHeight - cellInset() * 2f;
-        headerShader = Glass.vertical(headerPane, Glass.dim(top), Glass.dim(bottom));
-        headerRimShader = Glass.vertical(headerPane, rimA, rimB);
+        headerShader = Glass.back(headerPane, night, opacityScale);
+        headerRimShader = Glass.rim(headerPane, night, opacityScale);
 
         // The bar sits back a step, the same way the keyboard's command keys do,
         // so the emoji themselves stay the thing being looked at.
         float barPane = barHeight - barInset() * 2f;
-        barShader = Glass.vertical(barPane, Glass.dim(top), Glass.dim(bottom));
-        barShaderPressed = Glass.vertical(barPane, Glass.brighten(top),
-                Glass.brighten(bottom));
-        barRimShader = Glass.vertical(barPane, rimA, rimB);
+        barShader = Glass.back(barPane, night, opacityScale);
+        barShaderPressed = Glass.lit(barPane, accent);
+        barRimShader = Glass.rim(barPane, night, opacityScale);
 
         rim.setStrokeWidth(Glass.rimWidth(density));
     }
@@ -589,7 +580,7 @@ final class EmojiPanelView extends View {
         float viewBottom = scroll + gridHeight();
         float inset = cellInset();
         float pane = cell - inset * 2f;
-        float radius = pane * 0.28f;
+        float radius = pane * CELL_CORNER;
         for (int i = 0; i < items.length; i++) {
             float x = padH + (i % COLUMNS) * cell;
             float y = (i / COLUMNS) * cell;
@@ -615,7 +606,7 @@ final class EmojiPanelView extends View {
     private void drawHeading(Canvas canvas) {
         float hi = headerInset();
         float pane = headerHeight - hi * 2f;
-        float radius = pane * 0.34f;
+        float radius = pane / 2f;
         float cy = headerHeight / 2f;
         float baseline = cy - (headerPaint.descent() + headerPaint.ascent()) / 2f;
 
@@ -687,7 +678,7 @@ final class EmojiPanelView extends View {
             // corner. A result is the same emoji, so it should not look
             // like a different kind of thing.
             Glass.drawPane(canvas, fill, rim, shadow, density, x + hi, hi,
-                    slot - hi * 2f, pane, (slot - hi * 2f) * 0.28f,
+                    slot - hi * 2f, pane, (slot - hi * 2f) * CELL_CORNER,
                     pressedResult == i ? barShaderPressed : cellShader,
                     cellRimShader);
             float baseline = hi + pane / 2f
@@ -729,13 +720,9 @@ final class EmojiPanelView extends View {
         float radius = KEY_RADIUS_DP * density;
         tabPaint.setTextSize(Math.min(paneHeight * 0.40f, 14f * density));
 
-        int top0 = Glass.top(night, opacityScale);
-        int bottom0 = Glass.bottom(night, opacityScale);
-        Shader body = Glass.vertical(paneHeight, top0, bottom0);
-        Shader bodyDown = Glass.vertical(paneHeight, Glass.brighten(top0),
-                Glass.brighten(bottom0));
-        Shader edge = Glass.vertical(paneHeight, Glass.rimTop(night, opacityScale),
-                Glass.rimBottom(night, opacityScale));
+        Shader body = Glass.body(paneHeight, night, opacityScale);
+        Shader bodyDown = Glass.lit(paneHeight, accent);
+        Shader edge = Glass.rim(paneHeight, night, opacityScale);
 
         int index = 0;
         for (int r = 0; r < SEARCH_ROWS.length; r++) {
@@ -763,7 +750,7 @@ final class EmojiPanelView extends View {
         tabPaint.setTextSize(14f * density);
         float bi = barInset();
         float barPane = barHeight - bi * 2f;
-        float barRadius = barPane * 0.30f;
+        float barRadius = barPane / 2f;
         Glass.drawPane(canvas, fill, rim, shadow, density, padH + bi, top + bi,
                 sideWidth - bi * 2f, barPane, barRadius,
                 pressedAbc ? barShaderPressed : barShader, barRimShader);
@@ -777,15 +764,19 @@ final class EmojiPanelView extends View {
             float width = (getWidth() - 2f * padH - 2f * sideWidth) / tabs;
             tabPaint.setTextSize(Math.min(cell, width) * 0.46f);
             int current = currentSection();
+            // One pane under all of them, with the open category lit. They are
+            // positions of one switch rather than a row of separate buttons.
+            Glass.drawPane(canvas, fill, rim, shadow, density, padH + sideWidth,
+                    top + bi, width * tabs, barPane, barRadius, barShader, barRimShader);
             for (int i = 0; i < tabs; i++) {
                 float cx = padH + sideWidth + width * (i + 0.5f);
-                // Square, with an emoji cell's corner: these hold emoji, so they
-                // should read as the same kind of thing.
-                float side = Math.min(width - density * 2f, barPane);
-                Glass.drawPane(canvas, fill, rim, shadow, density,
-                        cx - side / 2f, cy - side / 2f, side, side, side * 0.28f,
-                        (i == current || i == pressedTab)
-                                ? barShaderPressed : barShader, barRimShader);
+                if (i == current || i == pressedTab) {
+                    float side = Math.min(width, barPane) - density * 2f;
+                    fill.setShader(null);
+                    fill.setColor(Glass.withAlpha(accent, i == current ? 0x80 : 0x4D));
+                    canvas.drawCircle(cx, cy, side / 2f, fill);
+                    fill.setColor(0xFF000000);
+                }
                 String label = tabLabel(i);
                 if (label == null) {
                     drawClock(canvas, cx, cy, Math.min(width, barHeight) * 0.22f);

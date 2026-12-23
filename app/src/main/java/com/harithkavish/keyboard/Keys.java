@@ -47,6 +47,9 @@ final class Keys {
         /** Set by the view every time the keyboard is measured. */
         float x, y, w, h;
 
+        /** Uptime at which the light left behind by a finger goes out. */
+        long litUntil;
+
         Key(int code, String label, float weight) {
             this.code = code;
             this.label = label;

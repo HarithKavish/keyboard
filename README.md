@@ -160,9 +160,23 @@ Installable from the store at <https://store.harithkavish.com>.
 
 ## How it looks
 
-The keyboard window is fully transparent, and each key is a rounded rectangle
-built from three cheap draws: a stacked shadow for lift, a shallow vertical
-gradient for the pane, and a hairline rim light brightest along the top edge.
+The keyboard window is fully transparent, and each key is a pane built from three
+cheap draws: a stacked shadow for lift, a shallow vertical gradient, and a
+hairline rim that catches light along the top edge and again along the bottom,
+the way light enters and leaves the edge of real glass.
+
+- **Letters are rounded tiles, everything that acts is a pill.** The shape tells
+  them apart before the shade does.
+- **Colour is spent in one place at a time**: the enter key, shift while it is on,
+  the open emoji category, the best suggestion, and the light under a finger. On
+  Android 12 and newer it is the phone's own wallpaper-derived colour, unless
+  adapting to the wallpaper is turned off.
+- **A pressed key lights up at once and fades after the finger lifts.** Nothing
+  eases in, because a key that does feels late. The fade and the arrival of a new
+  page's labels stop when animations are turned off for the phone.
+- **Dark panes are slate, not black.** Black glass over a black app is only an
+  outline. Every default pane keeps its label at 4.5:1 or better over both a white
+  app and a black one, which `GlassTest` checks.
 
 There is deliberately **no gloss band** across the upper half. A bright highlight
 over the top half of a rounded rect is the signature of moulded plastic, and it
