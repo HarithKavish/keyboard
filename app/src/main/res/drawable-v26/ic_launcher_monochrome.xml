@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three panes of glass over a solid space bar. Single colour: the system tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.9" android:scaleY="0.9">
+        <path android:pathData="M33.2,37 h6.1 a4.2,4.2 0 0 1 4.2,4.2 v6.1 a4.2,4.2 0 0 1 -4.2,4.2 h-6.1 a4.2,4.2 0 0 1 -4.2,-4.2 v-6.1 a4.2,4.2 0 0 1 4.2,-4.2 Z"
+            android:fillType="evenOdd" android:fillAlpha="0.5" android:fillColor="#FFFFFFFF"/>
+        <path android:pathData="M50.95,37 h6.1 a4.2,4.2 0 0 1 4.2,4.2 v6.1 a4.2,4.2 0 0 1 -4.2,4.2 h-6.1 a4.2,4.2 0 0 1 -4.2,-4.2 v-6.1 a4.2,4.2 0 0 1 4.2,-4.2 Z"
+            android:fillType="evenOdd" android:fillAlpha="0.5" android:fillColor="#FFFFFFFF"/>
+        <path android:pathData="M68.7,37 h6.1 a4.2,4.2 0 0 1 4.2,4.2 v6.1 a4.2,4.2 0 0 1 -4.2,4.2 h-6.1 a4.2,4.2 0 0 1 -4.2,-4.2 v-6.1 a4.2,4.2 0 0 1 4.2,-4.2 Z"
+            android:fillType="evenOdd" android:fillAlpha="0.5" android:fillColor="#FFFFFFFF"/>
+        <path android:pathData="M33.2,56.5 h41.6 a4.2,4.2 0 0 1 4.2,4.2 v6.1 a4.2,4.2 0 0 1 -4.2,4.2 h-41.6 a4.2,4.2 0 0 1 -4.2,-4.2 v-6.1 a4.2,4.2 0 0 1 4.2,-4.2 Z"
+            android:fillType="evenOdd" android:fillColor="#FFFFFFFF"/>
+    </group>
+</vector>
