@@ -284,6 +284,11 @@ final class GlassKeyboardView extends View {
         return shift || capsLock;
     }
 
+    /** Whether the keys are drawn for a dark backdrop, with pale glyphs. */
+    boolean isNight() {
+        return night;
+    }
+
     private void readTheme() {
         int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         // A known backdrop beats the system theme. Dark keys on a dark wallpaper

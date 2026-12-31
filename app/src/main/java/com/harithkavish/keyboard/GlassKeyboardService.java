@@ -3,12 +3,14 @@ package com.harithkavish.keyboard;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.inputmethodservice.InputMethodService;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.Window;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.widget.FrameLayout;
@@ -682,6 +684,37 @@ public final class GlassKeyboardService extends InputMethodService
         }
         if (strip != null) {
             strip.setAppearance(scale, light);
+        }
+        blendNavigationBar();
+    }
+
+    /**
+     * Carries the backdrop on through the strip below the last row, where the
+     * system puts its hide and switch-keyboard buttons.
+     *
+     * <p>That strip is part of this window, and a transparent window background
+     * does not reach it: the navigation bar has a colour of its own, opaque
+     * unless it is set. Stock Android defaults to black; some phones use white.
+     *
+     * <p>The buttons are the system's, drawn pale unless told the bar is light,
+     * so they are switched along with the ink on the keys.
+     */
+    private void blendNavigationBar() {
+        Window window = getWindow() == null ? null : getWindow().getWindow();
+        if (window == null || keyboard == null) {
+            return;
+        }
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Otherwise the system lays a scrim over a transparent bar.
+            window.setNavigationBarContrastEnforced(false);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            View decor = window.getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(keyboard.isNight()
+                    ? flags & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                    : flags | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
     }
 
